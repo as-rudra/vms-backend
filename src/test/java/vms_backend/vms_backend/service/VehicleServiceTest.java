@@ -3,6 +3,7 @@ package vms_backend.vms_backend.service;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@DisplayName("VehicleService - Duplicate Vehicle Number Rule")
 class VehicleServiceTest {
 
     @Mock
@@ -36,7 +38,8 @@ class VehicleServiceTest {
     }
 
     @Test
-    void createSucceedsWhenVehicleNumberIsUniqueAndNormalizesValue() {
+    @DisplayName("Accepts a new unique Vehicle Number, normalizes it, and saves the vehicle")
+    void acceptsNewUniqueVehicleNumber() {
         CreateVehicleRequest request = new CreateVehicleRequest(
                 " dha-1234 ",
                 "Acme Logistics",
@@ -62,11 +65,13 @@ class VehicleServiceTest {
         assertThat(response.brand()).isEqualTo("Toyota");
         assertThat(response.model()).isEqualTo("Hilux");
         assertThat(response.status()).isEqualTo("ACTIVE");
+        verify(vehicleRepository).existsByVehicleNumberIgnoreCase("DHA-1234");
         verify(vehicleRepository).save(any(Vehicle.class));
     }
 
     @Test
-    void createThrowsDuplicateVehicleNumberExceptionWhenVehicleNumberAlreadyExists() {
+    @DisplayName("Rejects an existing Vehicle Number with DuplicateVehicleNumberException")
+    void rejectsExistingVehicleNumber() {
         CreateVehicleRequest request = new CreateVehicleRequest(
                 "DHA-1234",
                 "Acme Logistics",
@@ -80,13 +85,17 @@ class VehicleServiceTest {
 
         assertThatThrownBy(() -> vehicleService.create(request))
                 .isInstanceOf(DuplicateVehicleNumberException.class)
-                .hasMessageContaining("DHA-1234");
+                .hasMessageContaining("DHA-1234")
+                .extracting(ex -> ((DuplicateVehicleNumberException) ex).getVehicleNumber())
+                .isEqualTo("DHA-1234");
 
+        verify(vehicleRepository).existsByVehicleNumberIgnoreCase("DHA-1234");
         verify(vehicleRepository, never()).save(any(Vehicle.class));
     }
 
     @Test
-    void createThrowsDuplicateVehicleNumberExceptionIgnoringCaseAndWhitespace() {
+    @DisplayName("Rejects duplicate Vehicle Number regardless of leading/trailing spaces or casing")
+    void rejectsDuplicateVehicleNumberIgnoringCaseAndWhitespace() {
         CreateVehicleRequest request = new CreateVehicleRequest(
                 "  dha-1234  ",
                 "Acme Logistics",
@@ -103,11 +112,13 @@ class VehicleServiceTest {
                 .extracting(ex -> ((DuplicateVehicleNumberException) ex).getVehicleNumber())
                 .isEqualTo("DHA-1234");
 
+        verify(vehicleRepository).existsByVehicleNumberIgnoreCase("DHA-1234");
         verify(vehicleRepository, never()).save(any(Vehicle.class));
     }
 
     @Test
-    void updateThrowsDuplicateVehicleNumberExceptionWhenNumberBelongsToAnotherVehicle() {
+    @DisplayName("Rejects update when target Vehicle Number already belongs to another vehicle")
+    void rejectsUpdateWithAnotherVehiclesNumber() {
         Vehicle existing = existingVehicle(1L, "DHA-1111");
         UpdateVehicleRequest request = new UpdateVehicleRequest(
                 " dha-2222 ",
@@ -129,10 +140,11 @@ class VehicleServiceTest {
     }
 
     @Test
-    void updateSucceedsWhenKeepingSameVehicleNumber() {
+    @DisplayName("Allows update when keeping the same Vehicle Number or changing to a new unique one")
+    void allowsUpdateWhenVehicleNumberIsUnchangedOrUnique() {
         Vehicle existing = existingVehicle(1L, "DHA-1111");
         UpdateVehicleRequest request = new UpdateVehicleRequest(
-                "dha-1111",
+                "dha-9999",
                 "Acme Logistics",
                 "Van",
                 "Ford",
@@ -141,13 +153,14 @@ class VehicleServiceTest {
         );
 
         when(vehicleRepository.findById(1L)).thenReturn(Optional.of(existing));
-        when(vehicleRepository.existsByVehicleNumberIgnoreCaseAndIdNot("DHA-1111", 1L)).thenReturn(false);
+        when(vehicleRepository.existsByVehicleNumberIgnoreCaseAndIdNot("DHA-9999", 1L)).thenReturn(false);
         when(vehicleRepository.save(any(Vehicle.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         VehicleResponse response = vehicleService.update(1L, request);
 
-        assertThat(response.vehicleNumber()).isEqualTo("DHA-1111");
+        assertThat(response.vehicleNumber()).isEqualTo("DHA-9999");
         assertThat(response.status()).isEqualTo("MAINTENANCE");
+        verify(vehicleRepository).existsByVehicleNumberIgnoreCaseAndIdNot("DHA-9999", 1L);
         verify(vehicleRepository).save(existing);
     }
 
@@ -163,4 +176,3 @@ class VehicleServiceTest {
         return vehicle;
     }
 }
-
